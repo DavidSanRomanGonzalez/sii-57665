@@ -44,3 +44,19 @@ Para ejecutarlo hay que lanzar en este orden, en tres terminales:
     ./logger
     ./tenis
     ./bot
+
+## Práctica cuatro: Concurrencia
+
+Se divide el juego en dos programas, servidor y cliente, que se comunican mediante tuberías con nombre (FIFO):
+
+- El servidor lleva la lógica del juego (movimiento, rebotes y puntuación) y envía el estado del juego al cliente por una FIFO.
+- El cliente dibuja el juego y recoge las teclas, que envía al servidor por una segunda FIFO.
+- El servidor tiene un hilo (pthread) que lee las teclas de la FIFO para no bloquear el juego.
+- El logger recibe los mensajes del servidor y el bot controla la raqueta del jugador 1 a través del cliente, con el fichero proyectado en memoria.
+
+Para ejecutarlo hay que lanzar en este orden, en cuatro terminales:
+
+    ./logger
+    ./servidor
+    ./cliente
+    ./bot

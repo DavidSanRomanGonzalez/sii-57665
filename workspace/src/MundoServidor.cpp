@@ -1,8 +1,8 @@
-// Mundo.cpp: implementation of the CMundo class.
+// Mundo.cpp: implementation of the CMundoServidor class.
 //
 //////////////////////////////////////////////////////////////////////
 #include <fstream>
-#include "Mundo.h"
+#include "MundoServidor.h"
 #include "glut.h"
 
 #include <stdlib.h>
@@ -12,23 +12,27 @@
 
 #include <fcntl.h>
 #include <unistd.h>
-#include <sys/mman.h>
+#include <sys/stat.h>
+#include <pthread.h>
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
 //////////////////////////////////////////////////////////////////////
 
-CMundo::CMundo()
+CMundoServidor::CMundoServidor()
 {
 	Init();
 }
 
-CMundo::~CMundo()
+CMundoServidor::~CMundoServidor()
 {
     close(fd_logger);
+    close(fd_servidor_cliente);
+    unlink("/tmp/FIFO_SERVIDOR_CLIENTE");
+    close(fd_cliente_servidor);
 }
 
-void CMundo::InitGL()
+void CMundoServidor::InitGL()
 {
 	//Habilitamos las luces, la renderizacion y el color de los materiales
 	glEnable(GL_LIGHT0);
@@ -77,7 +81,7 @@ void print(char *mensaje, int x, int y, float r, float g, float b)
 
 	glEnable( GL_DEPTH_TEST );
 }
-void CMundo::OnDraw()
+void CMundoServidor::OnDraw()
 {
 	//Borrado de la pantalla	
    	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -117,17 +121,8 @@ void CMundo::OnDraw()
 	glutSwapBuffers();
 }
 
-void CMundo::OnTimer(int value)
+void CMundoServidor::OnTimer(int value)
 {	
-	pdatos->esfera = esfera;
-	pdatos->raqueta1 = jugador1;
-	if (pdatos->accion == 1)
-		OnKeyboardDown('w', 0, 0);
-	else if (pdatos->accion == -1)
-		OnKeyboardDown('s', 0, 0);
-	else
-		jugador1.velocidad.y = 0;
-
 	jugador1.Mueve(0.025f);
 	jugador2.Mueve(0.025f);
 	esfera.Mueve(0.028f);
@@ -167,37 +162,60 @@ void CMundo::OnTimer(int value)
 		write(fd_logger, msg, strlen(msg) + 1);
 	}
 	
+		char cad[200];
+	sprintf(cad, "%f %f %f %f %f %f %f %f %f %f %d %d", esfera.centro.x, esfera.centro.y,jugador1.x1, jugador1.y1, jugador1.x2, jugador1.y2,jugador2.x1, jugador2.y1, jugador2.x2, jugador2.y2,puntos1, puntos2);
+	write(fd_servidor_cliente, cad, strlen(cad) + 1);
+	
 	if (puntos1 >= 3 || puntos2 >=3)
 	    exit(0);
 
 }
 
-void CMundo::OnKeyboardDown(unsigned char key, int x, int y)
+void CMundoServidor::OnKeyboardDown(unsigned char key, int x, int y)
 {
-	switch(key)
-	{
-//	case 'a':jugador1.velocidad.x=-1;break;
-//	case 'd':jugador1.velocidad.x=1;break;
-	case 's':jugador1.velocidad.y=-4;break;
-	case 'w':jugador1.velocidad.y=4;break;
-	case 'l':jugador2.velocidad.y=-4;break;
-	case 'o':jugador2.velocidad.y=4;break;
+}
 
+void* hilo_comandos(void* d)
+{
+	CMundoServidor* p = (CMundoServidor*) d;
+	p->RecibeComandosJugador();
+	return NULL;
+}
+
+void CMundoServidor::RecibeComandosJugador()
+{
+	fd_cliente_servidor = open("/tmp/FIFO_CLIENTE_SERVIDOR", O_RDONLY);
+	if (fd_cliente_servidor < 0)
+	{
+		perror("No puede abrirse el FIFO cliente-servidor");
+		return;
+	}
+	while (1)
+	{
+	      usleep(10);
+              char cad[100];
+              read(fd_cliente_servidor, cad, sizeof(cad));
+              unsigned char key;
+              sscanf(cad,"%c",&key);
+              if(key=='s')jugador1.velocidad.y=-4;
+              if(key=='w')jugador1.velocidad.y=4;
+              if(key=='l')jugador2.velocidad.y=-4;
+              if(key=='o')jugador2.velocidad.y=4;
 	}
 }
 
-void CMundo::Init()
+void CMundoServidor::Init()
 {
         puntos1 = 0;
 	puntos2 = 0;
 	fd_logger = open("/tmp/FIFO_LOGGER", O_WRONLY);
 	if (fd_logger < 0) perror("No puede abrirse el FIFO del logger");
 	
-	int fd_mem = open("/tmp/datosBot", O_RDWR | O_CREAT | O_TRUNC, 0666);
-	ftruncate(fd_mem, sizeof(DatosMemCompartida));
-	pdatos = (DatosMemCompartida*)mmap(NULL,sizeof(DatosMemCompartida), PROT_READ | PROT_WRITE, MAP_SHARED, fd_mem, 0);
-	close(fd_mem);
-	pdatos->accion = 0;
+	unlink("/tmp/FIFO_SERVIDOR_CLIENTE");
+	if (mkfifo("/tmp/FIFO_SERVIDOR_CLIENTE", 0777) < 0) perror("No puede crearse el FIFO servidor-cliente");
+	fd_servidor_cliente = open("/tmp/FIFO_SERVIDOR_CLIENTE", O_WRONLY);
+	if (fd_servidor_cliente < 0) perror("No puede abrirse el FIFO servidor-cliente");
+	pthread_create(&thid, NULL, hilo_comandos, this);
 	
 	Plano p;
 //pared inferior
